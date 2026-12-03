@@ -10,6 +10,7 @@ const PALETTE = {
     meta: '#2a78d6',
     google: '#eb6834',
     tiktok: '#1baf7a',
+    shopify: '#7aa93c',
     revenue: '#6250d6',
     spend: '#9a9a96',
     grid: '#e7e5e4',
@@ -20,6 +21,7 @@ const PALETTE = {
     meta: '#3987e5',
     google: '#d95926',
     tiktok: '#199e70',
+    shopify: '#8cbb4a',
     revenue: '#9085e9',
     spend: '#8b8b86',
     grid: '#2e2e2c',
@@ -40,4 +42,5 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   meta: 'Meta',
   google: 'Google',
   tiktok: 'TikTok',
+  shopify: 'Shopify',
 };

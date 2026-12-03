@@ -97,6 +97,7 @@ const en = {
   'feature.creatives': 'Creative fatigue analytics',
   'feature.recommendations': 'Recommendations engine',
   'feature.create_ads': 'Create Meta ads from Lumen',
+  'feature.shopify': 'Shopify store connection (orders + Store ROAS)',
   'feature.priority_support': 'Priority WhatsApp support',
 
   // login
@@ -209,6 +210,16 @@ const en = {
   'connect.noAccounts': 'No ad accounts yet. Connect Meta first.',
   'connect.notConfigured': 'VITE_META_APP_ID is not set, so Facebook login is unavailable.',
   'connect.demoNote': 'Demo mode: these are sample accounts and nothing is sent to Meta.',
+  'connect.shopifyTitle': 'Shopify store',
+  'connect.shopifyBody': 'Connect your Shopify store to see real orders and Store ROAS next to your ad results. Orders only: no customer names, emails, phones or addresses.',
+  'connect.shopifyShopLabel': 'Shop domain',
+  'connect.shopifyPlaceholder': 'brand.myshopify.com',
+  'connect.shopifyButton': 'Connect Shopify',
+  'connect.shopifyUpgrade': 'Connecting Shopify needs the Growth plan or above.',
+  'connect.shopifyConnected': 'Shopify store connected. The first sync is importing the last 90 days of orders.',
+  'connect.shopifyError': 'The Shopify connection did not finish ({reason}). Please try again.',
+  'connect.shopifyUninstalled': 'uninstalled',
+  'connect.shopifySyncNow': 'Sync orders',
 
   // admin
   'admin.title': 'Platform admin',
@@ -866,6 +877,7 @@ const ar: Dict = {
   'feature.creatives': 'تحليل تعب الإعلانات',
   'feature.recommendations': 'محرك التوصيات',
   'feature.create_ads': 'إنشاء إعلانات ميتا من لومن',
+  'feature.shopify': 'ربط متجر Shopify (طلبات + Store ROAS)',
   'feature.priority_support': 'دعم أولوية على واتساب',
 
   'login.title': 'تسجيل الدخول إلى لومن جروث',
@@ -974,6 +986,16 @@ const ar: Dict = {
   'connect.noAccounts': 'لا توجد حسابات إعلانية بعد. اربط ميتا الأول.',
   'connect.notConfigured': 'المتغير VITE_META_APP_ID مش متظبط، فالدخول بفيسبوك مش متاح.',
   'connect.demoNote': 'وضع تجريبي: دي حسابات نموذجية ومفيش حاجة بتتبعت لميتا.',
+  'connect.shopifyTitle': 'متجر Shopify',
+  'connect.shopifyBody': 'اربط متجر Shopify عشان تشوف الطلبات الحقيقية و Store ROAS جنب نتايج الإعلانات. بنقرا الطلبات بس: من غير أسماء أو إيميلات أو تليفونات أو عناوين العملاء.',
+  'connect.shopifyShopLabel': 'دومين المتجر',
+  'connect.shopifyPlaceholder': 'brand.myshopify.com',
+  'connect.shopifyButton': 'ربط Shopify',
+  'connect.shopifyUpgrade': 'ربط Shopify محتاج باقة Growth أو أعلى.',
+  'connect.shopifyConnected': 'اتربط متجر Shopify. أول مزامنة بتجيب طلبات آخر 90 يوم.',
+  'connect.shopifyError': 'ربط Shopify مكملش ({reason}). حاول تاني.',
+  'connect.shopifyUninstalled': 'اتلغى تثبيته',
+  'connect.shopifySyncNow': 'زامن الطلبات',
 
   'admin.title': 'إدارة المنصة',
   'admin.subtitle': 'كل مساحات العمل والاشتراكات. فعّل مساحة عمل بعد تحويل إنستاباي / فودافون كاش.',

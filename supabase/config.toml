@@ -33,3 +33,17 @@ verify_jwt = true
 
 [functions.meta-apply]
 verify_jwt = true
+
+# Shopify calls the callback (browser redirect, no JWT) and webhooks (no JWT);
+# both verify Shopify's HMAC in code. shopify-sync also accepts x-cron-secret.
+[functions.shopify-oauth-start]
+verify_jwt = true
+
+[functions.shopify-oauth-callback]
+verify_jwt = false
+
+[functions.shopify-webhooks]
+verify_jwt = false
+
+[functions.shopify-sync]
+verify_jwt = false
