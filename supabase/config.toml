@@ -62,3 +62,6 @@ verify_jwt = false
 # Public read-only client report payload; the unguessable link token is the credential.
 [functions.shared-report]
 verify_jwt = false
+
+[functions.ai-chat]
+verify_jwt = true
