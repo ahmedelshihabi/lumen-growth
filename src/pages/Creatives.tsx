@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
-import { Card, ChannelBadge, EmptyState, PageHeader, RangePicker, Select, cx, healthText } from '../components/ui';
+import { Card, ChannelBadge, Delta, EmptyState, PageHeader, RangePicker, Select, cx, healthText } from '../components/ui';
 import { IconPlay } from '../components/icons';
 import { useLoadedApp } from '../state/AppContext';
 import { useI18n } from '../i18n';
-import { aggregate, filterRange, groupBy, rangeEnding, safeDiv } from '../lib/metrics';
+import { aggregate, filterRange, groupBy, pctChange, previousRange, rangeEnding, safeDiv, type Totals } from '../lib/metrics';
+import { leaderScore, rankBy, totalsById, videoStatsById, type LeaderboardMetric } from '../lib/compare';
 import { addDays } from '../lib/dates';
-import { fmtMoney, fmtMoney2, fmtPct, fmtSignedPct } from '../lib/format';
+import { fmtMoney, fmtMoney2, fmtPct, fmtRoas, fmtSignedPct } from '../lib/format';
 import { detectFatigue, type FatigueStatus } from '../rules/fatigue';
 import { metricHealth } from '../rules/health';
 import { targetFor } from '../rules/types';
@@ -51,6 +52,7 @@ export default function Creatives() {
   const [channel, setChannel] = useState<'all' | Channel>('all');
   const [fatigue, setFatigue] = useState<'all' | FatigueStatus>('all');
   const [sort, setSort] = useState<SortKey>('fatigue');
+  const [board, setBoard] = useState<LeaderboardMetric>('roas');
 
   const cards = useMemo(() => {
     const range = rangeEnding(data.asOf, rangeDays);
@@ -106,6 +108,42 @@ export default function Creatives() {
     return list.sort((a, b) => key(a) - key(b));
   }, [cards, channel, fatigue, sort]);
 
+  // Top-creatives leaderboard over the same period; deltas vs the previous
+  // equally long period. Respects the channel filter, not the fatigue filter.
+  const leaderboard = useMemo(() => {
+    const range = rangeEnding(data.asOf, rangeDays);
+    const prev = previousRange(range, rangeDays);
+    const prevTotals = totalsById(data.creativeDaily, prev, (r) => r.creativeId);
+    const prevVideo = videoStatsById(data.creativeDaily, prev);
+    const eligible = cards.filter((c) => channel === 'all' || c.creative.channel === channel);
+    const ranked = rankBy(eligible, (c) => leaderScore(board, c), { tie: (c) => c.totals.spend, limit: 5 });
+    // Raw metric value (un-negated CPA) for display and % change.
+    const rawOf = (totals: Totals, hookRate: number | null): number | null => {
+      switch (board) {
+        case 'roas':
+          return totals.spend > 0 && totals.revenue > 0 ? totals.roas : null;
+        case 'ctr':
+          return totals.impressions > 0 ? totals.ctr : null;
+        case 'hook':
+          return hookRate;
+        case 'cpa':
+          return totals.conversions > 0 ? totals.cpa : null;
+      }
+    };
+    const prevRaw = (creativeId: string): number | null => {
+      if (board === 'hook') {
+        const v = prevVideo.get(creativeId);
+        return v && v.impressions > 0 && v.views > 0 ? v.views / v.impressions : null;
+      }
+      const p = prevTotals.get(creativeId);
+      return p ? rawOf(p, null) : null;
+    };
+    return ranked.map((r) => ({
+      ...r,
+      delta: pctChange(rawOf(r.item.totals, r.item.hookRate) ?? NaN, prevRaw(r.item.creative.id) ?? 0),
+    }));
+  }, [cards, channel, board, data, rangeDays]);
+
   const counts = cards.reduce<Record<string, number>>((acc, c) => ((acc[c.fatigue.status] = (acc[c.fatigue.status] ?? 0) + 1), acc), {});
   const lineColor = theme === 'dark' ? '#9085e9' : '#6250d6';
   const freqColor = theme === 'dark' ? '#8b8b86' : '#9a9a96';
@@ -117,6 +155,69 @@ export default function Creatives() {
         subtitle={`${t('creatives.subtitle', { n: cards.filter((c) => c.totals.spend > 0).length, days: rangeDays })} · ${t('fatigue.poor')} ${counts.poor ?? 0} · ${t('fatigue.fatigued')} ${counts.fatigued ?? 0} · ${t('fatigue.watch')} ${counts.watch ?? 0}`}
         actions={<RangePicker />}
       />
+
+      <Card
+        title={t('creatives.board.title')}
+        className="mb-4"
+        action={
+          <Select
+            label={t('creatives.board.rankBy')}
+            value={board}
+            onChange={setBoard}
+            options={[
+              { value: 'roas', label: t('creatives.board.roas') },
+              { value: 'ctr', label: t('creatives.board.ctr') },
+              { value: 'hook', label: t('creatives.board.hook') },
+              { value: 'cpa', label: t('creatives.board.cpa') },
+            ]}
+          />
+        }
+      >
+        {leaderboard.length === 0 ? (
+          <EmptyState>{t('creatives.board.empty')}</EmptyState>
+        ) : (
+          <ol className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {leaderboard.map(({ item, rank, delta }) => {
+              const scoreText =
+                board === 'roas'
+                  ? fmtRoas(item.totals.roas)
+                  : board === 'cpa'
+                    ? fmtMoney2(item.totals.cpa)
+                    : board === 'hook'
+                      ? fmtPct(item.hookRate ?? 0, 1)
+                      : fmtPct(item.totals.ctr);
+              return (
+                <li key={item.creative.id} className="flex items-center gap-3 py-2.5">
+                  <span
+                    className={cx(
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums',
+                      rank === 1
+                        ? 'bg-brand-600 text-white dark:bg-brand-500'
+                        : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300',
+                    )}
+                    aria-label={`#${rank}`}
+                  >
+                    {rank}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium" title={item.creative.name}>
+                      <bdi>{item.creative.name}</bdi>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2">
+                      <ChannelBadge channel={item.creative.channel} />
+                      <span className="truncate text-[11px] text-zinc-400" title={item.campaign.name}>
+                        <bdi>{item.campaign.name}</bdi>
+                      </span>
+                    </div>
+                  </div>
+                  <Delta value={delta} goodWhenUp={board !== 'cpa'} />
+                  <span className="w-16 text-end text-sm font-semibold tabular-nums">{scoreText}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Card>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Select
