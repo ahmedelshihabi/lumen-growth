@@ -25,6 +25,14 @@ interface ConnectionInfo {
   expires_at: string | null;
 }
 
+interface ShopifyConn {
+  shop_domain: string;
+  active: boolean;
+  backfill_done: boolean;
+  last_synced_at: string | null;
+  last_sync_error: string | null;
+}
+
 const STATE_KEY = 'lumen.metaOAuthState';
 
 export default function Connect() {
@@ -35,6 +43,8 @@ export default function Connect() {
   const live = mode === 'live' && !!supabase;
 
   const [conn, setConn] = useState<ConnectionInfo | null>(null);
+  const [shopifyConns, setShopifyConns] = useState<ShopifyConn[]>([]);
+  const [shopInput, setShopInput] = useState('');
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [draft, setDraft] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<string | null>(null);
@@ -57,6 +67,8 @@ export default function Connect() {
     const rows = (a.data as AccountRow[] | null) ?? [];
     setAccounts(rows);
     setDraft(new Set(rows.filter((r) => r.selected).map((r) => r.id)));
+    const s = await supabase!.rpc('get_shopify_connections', { ws: workspace.id });
+    setShopifyConns((s.data as ShopifyConn[] | null) ?? []);
   }, [live, workspace]);
 
   // Demo: sample accounts, nothing leaves the browser.
@@ -76,13 +88,28 @@ export default function Connect() {
     setConn({ meta_user_name: 'Demo User', expires_at: null });
   }, [live, app.data]);
 
-  // Live: initial load, then handle the ?code=...&state=... redirect from Facebook Login.
+  // Live: initial load, then handle the ?code=...&state=... redirect from Facebook Login
+  // and the ?shopify=connected|error redirect from shopify-oauth-callback.
   useEffect(() => {
     if (!live || !workspace) return;
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');
     const oauthError = params.get('error_description') ?? params.get('error');
+
+    const shopifyResult = params.get('shopify');
+    if (shopifyResult) {
+      navigate('/app/connect', { replace: true });
+      if (shopifyResult === 'connected') {
+        setStatus(t('connect.shopifyConnected'));
+        // Kick off the first (90-day backfill) sync right away.
+        void supabase!.functions.invoke('shopify-sync', { body: { workspace_id: workspace.id } }).then(() => load());
+      } else {
+        setError(t('connect.shopifyError', { reason: params.get('reason') ?? 'unknown' }));
+      }
+      void load();
+      return;
+    }
 
     if (oauthError) {
       setError(oauthError);
@@ -177,6 +204,35 @@ export default function Connect() {
     if (error) setError(error.message);
     await load();
     app.reload();
+  };
+
+  const canShopify = ent.features.has('shopify');
+
+  const startShopifyOAuth = async () => {
+    setError(null);
+    if (!live || !workspace || !shopInput.trim()) return;
+    setBusy(true);
+    const { data, error } = await supabase!.functions.invoke('shopify-oauth-start', {
+      body: { shop: shopInput.trim(), workspace_id: workspace.id },
+    });
+    setBusy(false);
+    if (error || !data?.authorize_url) {
+      setError(error?.message ?? t('common.error', { message: 'shopify-oauth-start' }));
+      return;
+    }
+    window.location.assign(data.authorize_url as string);
+  };
+
+  const syncShopify = async () => {
+    setError(null);
+    if (!live || !workspace) return;
+    setBusy(true);
+    setStatus(t('connect.syncing'));
+    const { error } = await supabase!.functions.invoke('shopify-sync', { body: { workspace_id: workspace.id } });
+    setBusy(false);
+    setStatus(error ? null : t('connect.synced'));
+    if (error) setError(error.message);
+    await load();
   };
 
   const selectedCount = draft.size;
@@ -278,6 +334,71 @@ export default function Connect() {
           </span>
         </div>
         {error && <div className="border-t border-zinc-100 px-4 py-3 text-sm text-red-600 dark:border-zinc-800">{t('common.error', { message: error })}</div>}
+      </Card>
+
+      <Card className="mt-4" title={t('connect.shopifyTitle')}>
+        <div className="px-4 py-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">{t('connect.shopifyBody')}</p>
+          {shopifyConns.length > 0 && (
+            <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
+              {shopifyConns.map((s) => (
+                <li key={s.shop_domain} className="flex flex-wrap items-center gap-3 py-3">
+                  <ChannelBadge channel="shopify" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium" dir="ltr">
+                      {s.shop_domain}
+                    </span>
+                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                      {!s.active
+                        ? t('connect.shopifyUninstalled')
+                        : s.last_sync_error
+                          ? s.last_sync_error.slice(0, 80)
+                          : s.last_synced_at
+                            ? t('connect.lastSync', { date: formatDateTime(s.last_synced_at, true) })
+                            : t('connect.never')}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canShopify ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="shop-domain">
+                {t('connect.shopifyShopLabel')}
+              </label>
+              <input
+                id="shop-domain"
+                dir="ltr"
+                type="text"
+                value={shopInput}
+                onChange={(e) => setShopInput(e.target.value)}
+                placeholder={t('connect.shopifyPlaceholder')}
+                className="w-64 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+              />
+              <button
+                type="button"
+                onClick={() => void startShopifyOAuth()}
+                disabled={!live || busy || !shopInput.trim()}
+                className={cx(primaryBtn, 'bg-[#95bf47] text-zinc-900 hover:bg-[#86ad3d] disabled:cursor-not-allowed disabled:opacity-50')}
+              >
+                {t('connect.shopifyButton')}
+              </button>
+              {shopifyConns.some((s) => s.active) && (
+                <button
+                  type="button"
+                  onClick={() => void syncShopify()}
+                  disabled={!live || busy}
+                  className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                >
+                  {t('connect.shopifySyncNow')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">{t('connect.shopifyUpgrade')}</p>
+          )}
+        </div>
       </Card>
 
       {/* Google Ads is built on branch feat/google-ads and goes live once Google approves the developer token. */}

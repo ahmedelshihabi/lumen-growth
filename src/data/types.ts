@@ -7,7 +7,7 @@
  * platform fields onto these shapes.
  */
 
-export type Channel = 'meta' | 'google' | 'tiktok';
+export type Channel = 'meta' | 'google' | 'tiktok' | 'shopify';
 
 export type CampaignStatus = 'ACTIVE' | 'PAUSED' | 'LEARNING';
 

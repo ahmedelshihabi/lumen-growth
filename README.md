@@ -21,12 +21,16 @@ Supabase
        meta-oauth-callback  → code → long-lived token, lists ad accounts
        meta-sync            → Graph API insights (30 days, campaign + ad level)
        admin-activate       → platform admin activates after a manual transfer
+       shopify-oauth-start  → signed install URL for the merchant's shop
+       shopify-oauth-callback ← Shopify redirect: HMAC + state check, token, webhooks
+       shopify-webhooks     ← orders/create|updated, app/uninstalled, GDPR topics
+       shopify-sync         → orders backfill (90 days) then incremental updates
 ```
 
 ### Security model
 
 - RLS is on for every table. Clients can only **read** their own workspace's rows. Subscriptions and payments are written only by Edge Functions using the service role, so a user cannot grant themselves a plan.
-- `meta_connections.access_token` has RLS with no policies, and every privilege is revoked from `anon` and `authenticated`. The UI reads a token-free status through `get_meta_connection()`.
+- `meta_connections.access_token` and `shopify_connections.access_token` have RLS with no policies, and every privilege is revoked from `anon` and `authenticated`. The UI reads a token-free status through `get_meta_connection()`.
 - Column grants let a user change only `profiles.full_name`/`locale`, `workspaces.name` and `ad_accounts.selected`. `is_platform_admin` is set from the SQL editor.
 - Plan limits are enforced in the database. Triggers check `max_ad_accounts` when an account is selected and `max_members` when a member is added. Writes such as budgets and account selection need an active subscription (`workspace_is_active()`).
 - A new signup gets a profile, its own workspace (as owner) and a 14-day **Growth** trial (trigger `handle_new_user`).
@@ -81,6 +85,10 @@ src/
   rules/                   # pure rules engines (unchanged API)
 public/legal/              # DRAFT terms / privacy / refunds pages
 ```
+
+### Shopify
+
+Merchants connect their own shop (multi-tenant OAuth, scopes `read_orders` + `read_products`, no customer personal data: Level 2 protected fields stay unrequested). Orders land in `shopify_orders`/`shopify_line_items`, upserted on a unique key so each order counts once. Store ROAS (`get_shopify_daily_sales`) sits next to platform-reported ROAS; cancelled and test orders are excluded. Attribution is last-click from the order's `landing_site` UTM parameters, matched to known Meta campaign/ad ids. Connecting needs a plan with the `shopify` feature (Growth and up). Secrets: `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`.
 
 ## Data notes
 
