@@ -25,6 +25,7 @@ import {
   IconSettings,
   IconShield,
   IconSun,
+  IconChat,
 } from './icons';
 
 const NAV: { route: AppRoute; label: DictKey; icon: (p: object) => JSX.Element }[] = [
@@ -34,6 +35,7 @@ const NAV: { route: AppRoute; label: DictKey; icon: (p: object) => JSX.Element }
   { route: 'creatives', label: 'nav.creatives', icon: IconCreatives },
   { route: 'alerts', label: 'nav.alerts', icon: IconAlerts },
   { route: 'recommendations', label: 'nav.recommendations', icon: IconRecs },
+  { route: 'chat', label: 'nav.chat', icon: IconChat },
   { route: 'create', label: 'nav.create', icon: IconPlus },
   { route: 'settings', label: 'nav.settings', icon: IconSettings },
 ];

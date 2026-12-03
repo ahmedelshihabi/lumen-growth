@@ -19,6 +19,7 @@ import Settings from './pages/Settings';
 import Billing from './pages/Billing';
 import Connect from './pages/Connect';
 import CreateAd from './pages/CreateAd';
+import ChatPage from './pages/Chat';
 import { alertKey, isHidden, recKey } from './rules/keys';
 
 /** Pages that render the loaded dataset (need data, show "connect Meta" when empty). */
@@ -35,6 +36,7 @@ const DATA_PAGES: Partial<Record<AppRoute, () => JSX.Element>> = {
 /** Pages that work without the dataset. */
 const ACCOUNT_PAGES: Partial<Record<AppRoute, () => JSX.Element>> = {
   billing: Billing,
+  chat: ChatPage,
   connect: Connect,
   create: CreateAd,
 };
