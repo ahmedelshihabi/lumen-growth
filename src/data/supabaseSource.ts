@@ -5,7 +5,7 @@
  * the signed-in user's workspace; we also filter by workspace explicitly.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AdAccount, Campaign, CampaignDailyMetric, CampaignStatus, Creative, CreativeDailyMetric, CreativeFormat, DateRange, ISODate } from './types';
+import type { AdAccount, Campaign, CampaignDailyMetric, CampaignStatus, Channel, Creative, CreativeDailyMetric, CreativeFormat, DateRange, ISODate } from './types';
 import type { DataSource, Dismissals } from './source';
 import type { TargetsByAccount } from '../rules/types';
 import { DEFAULT_WORKSPACE_SETTINGS, normalizeSettings, type WorkspaceSettings } from './settings';
@@ -16,6 +16,7 @@ const PAGE = 1000;
 
 interface InsightRow {
   date: string;
+  channel: Channel;
   campaign_id: string;
   ad_id: string;
   spend: number | string;
@@ -30,6 +31,10 @@ interface InsightRow {
 }
 
 const n = (v: number | string | null | undefined) => (v === null || v === undefined ? 0 : Number(v));
+
+/** Dataset ids are channel-qualified ("meta:123", "tiktok:456") so the same
+ * numeric id on two platforms can never collide, in budgets or in the UI. */
+const q = (channel: string, externalId: string) => `${channel}:${externalId}`;
 
 function mapStatus(s: string | null): CampaignStatus {
   if (!s) return 'PAUSED';
@@ -53,9 +58,9 @@ export class SupabaseDataSource implements DataSource {
 
   private async accountMap(): Promise<Map<string, string>> {
     if (this.accountIds) return this.accountIds;
-    const { data, error } = await this.db.from('ad_accounts').select('id, meta_account_id').eq('workspace_id', this.workspaceId);
+    const { data, error } = await this.db.from('ad_accounts').select('id, meta_account_id, channel').eq('workspace_id', this.workspaceId);
     if (error) throw error;
-    this.accountIds = new Map((data ?? []).map((r) => [r.id as string, r.meta_account_id as string]));
+    this.accountIds = new Map((data ?? []).map((r) => [r.id as string, q(r.channel as string, r.meta_account_id as string)]));
     return this.accountIds;
   }
 
@@ -74,47 +79,47 @@ export class SupabaseDataSource implements DataSource {
   async getAccounts(): Promise<AdAccount[]> {
     const { data, error } = await this.db
       .from('ad_accounts')
-      .select('meta_account_id, name, currency, timezone')
+      .select('meta_account_id, channel, name, currency, timezone')
       .eq('workspace_id', this.workspaceId)
       .eq('selected', true)
       .order('name');
     if (error) throw error;
-    return (data ?? []).map((a) => ({ id: a.meta_account_id, name: a.name, channel: 'meta', currency: a.currency, timezone: a.timezone }));
+    return (data ?? []).map((a) => ({ id: q(a.channel, a.meta_account_id), name: a.name, channel: a.channel as Channel, currency: a.currency, timezone: a.timezone }));
   }
 
   async getCampaigns(): Promise<Campaign[]> {
     const [accounts, campaigns, budgets] = await Promise.all([
       this.accountMap(),
-      this.db.from('campaigns').select('meta_campaign_id, ad_account_id, name, objective, status, daily_budget, start_date').eq('workspace_id', this.workspaceId),
+      this.db.from('campaigns').select('meta_campaign_id, channel, ad_account_id, name, objective, status, daily_budget, start_date').eq('workspace_id', this.workspaceId),
       this.db.from('campaign_budgets').select('campaign_id, monthly_budget').eq('workspace_id', this.workspaceId),
     ]);
     if (campaigns.error) throw campaigns.error;
     if (budgets.error) throw budgets.error;
     const budgetOf = new Map((budgets.data ?? []).map((b) => [b.campaign_id as string, n(b.monthly_budget)]));
     return (campaigns.data ?? []).map((c) => ({
-      id: c.meta_campaign_id,
-      accountId: accounts.get(c.ad_account_id) ?? c.ad_account_id,
-      channel: 'meta',
+      id: q(c.channel, c.meta_campaign_id),
+      accountId: accounts.get(c.ad_account_id) ?? q(c.channel, c.ad_account_id),
+      channel: c.channel as Channel,
       name: c.name,
       objective: mapObjective(c.objective ?? undefined),
       status: mapStatus(c.status),
       dailyBudget: n(c.daily_budget),
-      monthlyBudget: budgetOf.get(c.meta_campaign_id) ?? 0,
+      monthlyBudget: budgetOf.get(q(c.channel, c.meta_campaign_id)) ?? 0,
       startDate: c.start_date ?? '2000-01-01',
     }));
   }
 
   async getCreatives(): Promise<Creative[]> {
-    const { data, error } = await this.db.from('ads').select('meta_ad_id, meta_campaign_id, name, format, headline').eq('workspace_id', this.workspaceId);
+    const { data, error } = await this.db.from('ads').select('meta_ad_id, meta_campaign_id, channel, name, format, headline').eq('workspace_id', this.workspaceId);
     if (error) throw error;
     return (data ?? []).map((a) => ({
-      id: a.meta_ad_id,
-      campaignId: a.meta_campaign_id,
-      channel: 'meta',
+      id: q(a.channel, a.meta_ad_id),
+      campaignId: q(a.channel, a.meta_campaign_id),
+      channel: a.channel as Channel,
       name: a.name,
       format: (['video', 'image', 'carousel'].includes(a.format) ? a.format : 'image') as CreativeFormat,
       headline: a.headline ?? a.name,
-      color: colorFor(a.meta_ad_id),
+      color: colorFor(q(a.channel, a.meta_ad_id)),
     }));
   }
 
@@ -123,7 +128,7 @@ export class SupabaseDataSource implements DataSource {
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await this.db
         .from('insights_daily')
-        .select('date, campaign_id, ad_id, spend, impressions, reach, clicks, conversions, revenue, video_views_3s, frequency, messaging_conversations')
+        .select('date, channel, campaign_id, ad_id, spend, impressions, reach, clicks, conversions, revenue, video_views_3s, frequency, messaging_conversations')
         .eq('workspace_id', this.workspaceId)
         .eq('level', level)
         .gte('date', range.start)
@@ -141,7 +146,7 @@ export class SupabaseDataSource implements DataSource {
   async getCampaignDaily(range: DateRange): Promise<CampaignDailyMetric[]> {
     return (await this.insights('campaign', range)).map((r) => ({
       date: r.date,
-      campaignId: r.campaign_id,
+      campaignId: q(r.channel, r.campaign_id),
       spend: n(r.spend),
       impressions: n(r.impressions),
       reach: n(r.reach),
@@ -156,8 +161,8 @@ export class SupabaseDataSource implements DataSource {
   async getCreativeDaily(range: DateRange): Promise<CreativeDailyMetric[]> {
     return (await this.insights('ad', range)).map((r) => ({
       date: r.date,
-      creativeId: r.ad_id,
-      campaignId: r.campaign_id,
+      creativeId: q(r.channel, r.ad_id),
+      campaignId: q(r.channel, r.campaign_id),
       spend: n(r.spend),
       impressions: n(r.impressions),
       clicks: n(r.clicks),

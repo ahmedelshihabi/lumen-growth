@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 interface AccountRow {
   id: string;
   meta_account_id: string;
+  channel: 'meta' | 'tiktok';
   name: string;
   currency: string;
   selected: boolean;
@@ -33,6 +34,11 @@ interface ShopifyConn {
   last_sync_error: string | null;
 }
 
+interface TikTokConn {
+  display_name: string | null;
+  expires_at: string | null;
+}
+
 const STATE_KEY = 'lumen.metaOAuthState';
 
 export default function Connect() {
@@ -44,6 +50,7 @@ export default function Connect() {
 
   const [conn, setConn] = useState<ConnectionInfo | null>(null);
   const [shopifyConns, setShopifyConns] = useState<ShopifyConn[]>([]);
+  const [tiktokConn, setTiktokConn] = useState<TikTokConn | null>(null);
   const [shopInput, setShopInput] = useState('');
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [draft, setDraft] = useState<Set<string>>(new Set());
@@ -58,7 +65,7 @@ export default function Connect() {
       supabase!.rpc('get_meta_connection', { ws: workspace.id }),
       supabase!
         .from('ad_accounts')
-        .select('id, meta_account_id, name, currency, selected, last_synced_at, last_sync_error')
+        .select('id, meta_account_id, channel, name, currency, selected, last_synced_at, last_sync_error')
         .eq('workspace_id', workspace.id)
         .order('name'),
     ]);
@@ -69,6 +76,8 @@ export default function Connect() {
     setDraft(new Set(rows.filter((r) => r.selected).map((r) => r.id)));
     const s = await supabase!.rpc('get_shopify_connections', { ws: workspace.id });
     setShopifyConns((s.data as ShopifyConn[] | null) ?? []);
+    const tt = await supabase!.rpc('get_tiktok_connection', { ws: workspace.id });
+    setTiktokConn(((tt.data as TikTokConn[] | null) ?? [])[0] ?? null);
   }, [live, workspace]);
 
   // Demo: sample accounts, nothing leaves the browser.
@@ -77,6 +86,7 @@ export default function Connect() {
     const rows: AccountRow[] = (app.data?.accounts ?? []).map((a, i) => ({
       id: a.id,
       meta_account_id: a.id,
+      channel: 'meta' as const,
       name: a.name,
       currency: a.currency,
       selected: i < 2,
@@ -96,6 +106,19 @@ export default function Connect() {
     const code = params.get('code');
     const state = params.get('state');
     const oauthError = params.get('error_description') ?? params.get('error');
+
+    const tiktokResult = params.get('tiktok');
+    if (tiktokResult) {
+      navigate('/app/connect', { replace: true });
+      if (tiktokResult === 'connected') {
+        setStatus(t('connect.tiktokConnected'));
+        void supabase!.functions.invoke('tiktok-sync', { body: { workspace_id: workspace.id } }).then(() => load());
+      } else {
+        setError(t('connect.tiktokError', { reason: params.get('reason') ?? 'unknown' }));
+      }
+      void load();
+      return;
+    }
 
     const shopifyResult = params.get('shopify');
     if (shopifyResult) {
@@ -207,6 +230,33 @@ export default function Connect() {
   };
 
   const canShopify = ent.features.has('shopify');
+  const canTiktok = ent.features.has('tiktok');
+
+  const startTikTokOAuth = async () => {
+    setError(null);
+    if (!live || !workspace) return;
+    setBusy(true);
+    const { data, error } = await supabase!.functions.invoke('tiktok-oauth-start', { body: { workspace_id: workspace.id } });
+    setBusy(false);
+    if (error || !data?.authorize_url) {
+      setError(error?.message ?? t('common.error', { message: 'tiktok-oauth-start' }));
+      return;
+    }
+    window.location.assign(data.authorize_url as string);
+  };
+
+  const syncTikTok = async () => {
+    setError(null);
+    if (!live || !workspace) return;
+    setBusy(true);
+    setStatus(t('connect.syncing'));
+    const { error } = await supabase!.functions.invoke('tiktok-sync', { body: { workspace_id: workspace.id } });
+    setBusy(false);
+    setStatus(error ? null : t('connect.synced'));
+    if (error) setError(error.message);
+    await load();
+    app.reload();
+  };
 
   const startShopifyOAuth = async () => {
     setError(null);
@@ -289,7 +339,10 @@ export default function Connect() {
                   <label className={cx('flex items-center gap-3 px-4 py-3', blocked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40')}>
                     <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={checked} disabled={blocked || busy} onChange={() => toggle(a.id)} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium"><bdi>{a.name}</bdi></span>
+                      <span className="flex items-center gap-2 truncate text-sm font-medium">
+                        <ChannelBadge channel={a.channel} />
+                        <bdi>{a.name}</bdi>
+                      </span>
                       <span className="block text-xs text-zinc-500 dark:text-zinc-400" dir="ltr">
                         {a.meta_account_id} · {a.currency}
                       </span>
@@ -401,15 +454,54 @@ export default function Connect() {
         </div>
       </Card>
 
+      <Card className="mt-4" title={t('connect.tiktok')}>
+        <div className="px-4 py-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">{t('connect.tiktokBody')}</p>
+          {tiktokConn && (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <ChannelBadge channel="tiktok" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{t('connect.connectedAs', { name: tiktokConn.display_name ?? 'TikTok' })}</span>
+                {tiktokConn.expires_at && <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t('connect.expires', { date: formatDateTime(tiktokConn.expires_at) })}</span>}
+              </span>
+            </div>
+          )}
+          {canTiktok ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void startTikTokOAuth()}
+                disabled={!live || busy}
+                className={cx(primaryBtn, 'bg-zinc-900 text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300')}
+              >
+                {tiktokConn ? t('connect.reconnect') : t('connect.tiktokButton')}
+              </button>
+              {tiktokConn && (
+                <button
+                  type="button"
+                  onClick={() => void syncTikTok()}
+                  disabled={!live || busy}
+                  className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                >
+                  {t('connect.tiktokSyncNow')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">{t('connect.tiktokUpgrade')}</p>
+          )}
+        </div>
+      </Card>
+
       {/* Google Ads is built on branch feat/google-ads and goes live once Google approves the developer token. */}
       <Card className="mt-4" title={t('connect.otherTitle')}>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {(['google', 'tiktok'] as const).map((ch) => (
+          {(['google'] as const).map((ch) => (
             <li key={ch} className="flex flex-wrap items-center gap-3 px-4 py-4">
               <ChannelBadge channel={ch} />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{t(ch === 'google' ? 'connect.google' : 'connect.tiktok')}</div>
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t(ch === 'google' ? 'connect.googleBody' : 'connect.tiktokBody')}</div>
+                <div className="text-sm font-medium">{t('connect.google')}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t('connect.googleBody')}</div>
               </div>
               <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" title={t('connect.soonNote')}>
                 {t('connect.soon')}

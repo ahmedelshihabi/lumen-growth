@@ -47,3 +47,14 @@ verify_jwt = false
 
 [functions.shopify-sync]
 verify_jwt = false
+
+# TikTok for Business: callback is a browser redirect (signed state), sync also
+# accepts x-cron-secret like meta-sync.
+[functions.tiktok-oauth-start]
+verify_jwt = true
+
+[functions.tiktok-oauth-callback]
+verify_jwt = false
+
+[functions.tiktok-sync]
+verify_jwt = false
