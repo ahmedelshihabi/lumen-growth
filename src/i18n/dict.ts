@@ -98,6 +98,7 @@ const en = {
   'feature.recommendations': 'Recommendations engine',
   'feature.create_ads': 'Create Meta ads from Lumen',
   'feature.shopify': 'Shopify store connection (orders + Store ROAS)',
+  'feature.tiktok': 'TikTok Ads connection (campaigns + creatives)',
   'feature.priority_support': 'Priority WhatsApp support',
 
   // login
@@ -220,6 +221,11 @@ const en = {
   'connect.shopifyError': 'The Shopify connection did not finish ({reason}). Please try again.',
   'connect.shopifyUninstalled': 'uninstalled',
   'connect.shopifySyncNow': 'Sync orders',
+  'connect.tiktokButton': 'Connect TikTok',
+  'connect.tiktokUpgrade': 'Connecting TikTok needs the Growth plan or above.',
+  'connect.tiktokConnected': 'TikTok connected. Syncing the last 30 days now.',
+  'connect.tiktokError': 'The TikTok connection did not finish ({reason}). Please try again.',
+  'connect.tiktokSyncNow': 'Sync TikTok',
 
   // admin
   'admin.title': 'Platform admin',
@@ -887,6 +893,7 @@ const ar: Dict = {
   'feature.recommendations': 'محرك التوصيات',
   'feature.create_ads': 'إنشاء إعلانات ميتا من لومن',
   'feature.shopify': 'ربط متجر Shopify (طلبات + Store ROAS)',
+  'feature.tiktok': 'ربط تيك توك Ads (حملات + إعلانات)',
   'feature.priority_support': 'دعم أولوية على واتساب',
 
   'login.title': 'تسجيل الدخول إلى لومن جروث',
@@ -1005,6 +1012,11 @@ const ar: Dict = {
   'connect.shopifyError': 'ربط Shopify مكملش ({reason}). حاول تاني.',
   'connect.shopifyUninstalled': 'اتلغى تثبيته',
   'connect.shopifySyncNow': 'زامن الطلبات',
+  'connect.tiktokButton': 'الربط مع تيك توك',
+  'connect.tiktokUpgrade': 'ربط تيك توك محتاج باقة Growth أو أعلى.',
+  'connect.tiktokConnected': 'تم ربط تيك توك، وبنزامن آخر 30 يوم دلوقتي.',
+  'connect.tiktokError': 'ربط تيك توك مكملش ({reason}). جرب تاني.',
+  'connect.tiktokSyncNow': 'زامن تيك توك',
 
   'admin.title': 'إدارة المنصة',
   'admin.subtitle': 'كل مساحات العمل والاشتراكات. فعّل مساحة عمل بعد تحويل إنستاباي / فودافون كاش.',

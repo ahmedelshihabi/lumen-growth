@@ -99,13 +99,14 @@ serve(async (req) => {
     const { error } = await admin.from('ad_accounts').upsert(
       accounts.map((a) => ({
         workspace_id: workspaceId,
+        channel: 'meta',
         meta_account_id: a.id.startsWith('act_') ? a.id : `act_${a.account_id}`,
         name: a.name,
         currency: a.currency,
         timezone: a.timezone_name,
         account_status: a.account_status,
       })),
-      { onConflict: 'workspace_id,meta_account_id' },
+      { onConflict: 'workspace_id,channel,meta_account_id' },
     );
     if (error) throw error;
   }

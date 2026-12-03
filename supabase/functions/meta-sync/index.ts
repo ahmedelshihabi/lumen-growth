@@ -50,6 +50,7 @@ async function syncAccount(admin: SupabaseClient, workspaceId: string, acc: Acco
     'campaigns',
     campaigns.map((c) => ({
       workspace_id: workspaceId,
+      channel: 'meta',
       meta_campaign_id: c.id,
       ad_account_id: acc.id,
       name: c.name,
@@ -59,7 +60,7 @@ async function syncAccount(admin: SupabaseClient, workspaceId: string, acc: Acco
       start_date: c.start_time ? c.start_time.slice(0, 10) : null,
       updated_at: new Date().toISOString(),
     })),
-    'workspace_id,meta_campaign_id',
+    'workspace_id,channel,meta_campaign_id',
   );
 
   const ads = await graphGetAll<{ id: string; name: string; campaign_id: string; creative?: { title?: string; body?: string; object_type?: string } }>(
@@ -72,6 +73,7 @@ async function syncAccount(admin: SupabaseClient, workspaceId: string, acc: Acco
     'ads',
     ads.map((a) => ({
       workspace_id: workspaceId,
+      channel: 'meta',
       meta_ad_id: a.id,
       meta_campaign_id: a.campaign_id,
       ad_account_id: acc.id,
@@ -80,7 +82,7 @@ async function syncAccount(admin: SupabaseClient, workspaceId: string, acc: Acco
       headline: a.creative?.title ?? a.creative?.body?.slice(0, 120) ?? null,
       updated_at: new Date().toISOString(),
     })),
-    'workspace_id,meta_ad_id',
+    'workspace_id,channel,meta_ad_id',
   );
 
   // Daily insights at campaign and ad level.
@@ -100,8 +102,8 @@ async function syncAccount(admin: SupabaseClient, workspaceId: string, acc: Acco
     const rows = raw
       .map((r) => mapInsightRow(r, level, windows))
       .filter((r): r is NonNullable<typeof r> => r !== null)
-      .map((r) => ({ ...r, workspace_id: workspaceId, ad_account_id: acc.id, currency: acc.currency, fetched_at: new Date().toISOString() }));
-    await upsertChunks(admin, 'insights_daily', rows, 'workspace_id,level,campaign_id,ad_id,date');
+      .map((r) => ({ ...r, workspace_id: workspaceId, channel: 'meta', ad_account_id: acc.id, currency: acc.currency, fetched_at: new Date().toISOString() }));
+    await upsertChunks(admin, 'insights_daily', rows, 'workspace_id,channel,level,campaign_id,ad_id,date');
     rowsWritten += rows.length;
   }
   return { campaigns: campaigns.length, ads: ads.length, rows: rowsWritten };

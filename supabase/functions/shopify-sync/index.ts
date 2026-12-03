@@ -49,8 +49,8 @@ async function fetchOrdersPage(
 
 async function knownMetaIds(admin: SupabaseClient, workspaceId: string): Promise<{ campaigns: Set<string>; ads: Set<string> }> {
   const [c, a] = await Promise.all([
-    admin.from('campaigns').select('meta_campaign_id').eq('workspace_id', workspaceId),
-    admin.from('ads').select('meta_ad_id').eq('workspace_id', workspaceId),
+    admin.from('campaigns').select('meta_campaign_id').eq('workspace_id', workspaceId).eq('channel', 'meta'),
+    admin.from('ads').select('meta_ad_id').eq('workspace_id', workspaceId).eq('channel', 'meta'),
   ]);
   return {
     campaigns: new Set(((c.data ?? []) as { meta_campaign_id: string }[]).map((r) => r.meta_campaign_id)),
