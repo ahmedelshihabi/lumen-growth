@@ -5,6 +5,9 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const supabaseConfigured = Boolean(url && anonKey);
 
+/** Public Supabase project URL ('' when unconfigured) - used by the public shared-report page. */
+export const supabaseUrl = url ?? '';
+
 /** null when no backend is configured (the app then runs in Demo mode). */
 export const supabase: SupabaseClient | null = supabaseConfigured
   ? createClient(url!, anonKey!, { auth: { flowType: 'pkce', persistSession: true, detectSessionInUrl: true } })

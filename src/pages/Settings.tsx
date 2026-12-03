@@ -7,6 +7,7 @@ import { getDisplayCurrency } from '../lib/format';
 import { useI18n } from '../i18n';
 import WorkspaceSettingsCards from '../components/WorkspaceSettingsCards';
 import TeamCard from '../components/TeamCard';
+import ReportLinksCard from '../components/ReportLinksCard';
 
 type Draft = Record<string, { targetCpa: string; targetRoas: string }>;
 
@@ -232,6 +233,8 @@ export default function Settings() {
       </Card>
 
       <TeamCard />
+
+      <ReportLinksCard />
 
       <WorkspaceSettingsCards />
 

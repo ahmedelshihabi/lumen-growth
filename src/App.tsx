@@ -12,6 +12,7 @@ import Pricing from './pages/public/Pricing';
 import Login from './pages/public/Login';
 import Admin from './pages/Admin';
 import AcceptInvite from './pages/AcceptInvite';
+import SharePage from './pages/public/SharePage';
 
 function FullPageSpinner() {
   const { t } = useI18n();
@@ -52,6 +53,8 @@ export default function App() {
   if (path === '/admin') return <Authed>{() => <Admin />}</Authed>;
   const invite = /^\/invite\/([a-f0-9]{32,128})$/.exec(path);
   if (invite) return <Authed>{() => <AcceptInvite token={invite[1]} />}</Authed>;
+  const share = /^\/share\/([a-f0-9]{32,128})$/.exec(path);
+  if (share) return <SharePage token={share[1]} />;
 
   const route = appRouteFromPath(path);
   if (route) {
