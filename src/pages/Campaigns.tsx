@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Card, ChannelBadge, EmptyState, HealthPill, PageHeader, RangePicker, Select, StatusBadge, cx, healthText } from '../components/ui';
+import { Card, ChannelBadge, Delta, EmptyState, HealthPill, PageHeader, RangePicker, Select, StatusBadge, cx, healthText } from '../components/ui';
 import { IconArrowDown, IconArrowUp, IconSort } from '../components/icons';
 import { useLoadedApp } from '../state/AppContext';
-import { rangeEnding } from '../lib/metrics';
+import { previousRange, rangeEnding } from '../lib/metrics';
+import { metricDelta, totalsById, type CompareMetric } from '../lib/compare';
 import { fmtMoney, fmtMoney2, fmtPct, fmtRoas } from '../lib/format';
 import { summarizeCampaigns, type CampaignSummary } from '../rules/summary';
 import { lacksValueTracking, metricHealth, type Health } from '../rules/health';
@@ -63,6 +64,7 @@ export default function Campaigns() {
   const [status, setStatus] = useState<'all' | CampaignStatus>('all');
   const [health, setHealth] = useState<'all' | Health>('all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'spend', dir: 'desc' });
+  const [compare, setCompare] = useState(false);
 
   const summaries = useMemo(
     () => summarizeCampaigns(data.campaigns, data.campaignDaily, rangeEnding(data.asOf, rangeDays), targets, rulesInput.evalConfig),
@@ -71,6 +73,12 @@ export default function Campaigns() {
 
   const [openId, setOpenId] = useState<string | null>(null);
   const range = useMemo(() => rangeEnding(data.asOf, rangeDays), [data.asOf, rangeDays]);
+  // Previous equally long period, aggregated per campaign, for the compare toggle.
+  const prevTotals = useMemo(
+    () => (compare ? totalsById(data.campaignDaily, previousRange(range, rangeDays), (r) => r.campaignId) : null),
+    [compare, data.campaignDaily, range, rangeDays],
+  );
+  const deltaFor = (s: CampaignSummary, key: CompareMetric) => (compare ? metricDelta(s.totals, prevTotals?.get(s.campaign.id), key) : null);
   const open = summaries.find((s) => s.campaign.id === openId) ?? null;
 
   const rows = useMemo(() => {
@@ -96,11 +104,15 @@ export default function Campaigns() {
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' || key === 'cpa' || key === 'health' ? 'asc' : 'desc' }));
 
 
-  // Exports exactly what the table shows (filters and sort applied).
+  // Exports exactly what the table shows (filters and sort applied); the
+  // compare toggle adds % change columns vs the previous period.
   const exportCampaigns = () =>
     downloadCsv(
       `lumen-campaigns-${range.start}_${range.end}.csv`,
-      ['campaign', 'channel', 'objective', 'judged_on', 'status', 'daily_budget', 'spend', 'revenue', 'roas', 'conversions', 'cpa', 'ctr_pct', 'frequency', 'health', 'vs_goal_pct'],
+      [
+        'campaign', 'channel', 'objective', 'judged_on', 'status', 'daily_budget', 'spend', 'revenue', 'roas', 'conversions', 'cpa', 'ctr_pct', 'frequency', 'health', 'vs_goal_pct',
+        ...(compare ? ['spend_change_pct', 'revenue_change_pct', 'roas_change_pct'] : []),
+      ],
       rows.map((s) => [
         s.campaign.name,
         s.campaign.channel,
@@ -117,6 +129,9 @@ export default function Campaigns() {
         s.frequency,
         s.health,
         s.ratio === null ? null : s.ratio * 100,
+        ...(compare
+          ? [deltaFor(s, 'spend'), deltaFor(s, 'revenue'), deltaFor(s, 'roas')].map((d) => (d === null ? null : d * 100))
+          : []),
       ]),
     );
 
@@ -127,6 +142,20 @@ export default function Campaigns() {
         subtitle={t('campaigns.subtitle', { n: summaries.length, days: rangeDays })}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCompare((v) => !v)}
+              aria-pressed={compare}
+              title={t('campaigns.compareAria')}
+              className={cx(
+                'h-9 rounded-full border px-3 text-xs font-semibold',
+                compare
+                  ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
+                  : 'border-zinc-200 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800',
+              )}
+            >
+              {t('campaigns.compare')}
+            </button>
             <button
               type="button"
               onClick={exportCampaigns}
@@ -194,10 +223,15 @@ export default function Campaigns() {
             const m = s.totals;
             const active = m.spend > 0;
             const noValue = lacksValueTracking(m);
-            const cell = (label: string, value: string, cls?: string) => (
+            const cell = (label: string, value: string, cls?: string, delta?: { value: number | null; goodWhenUp: boolean | null }) => (
               <div>
                 <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{label}</div>
                 <div className={cx('text-sm font-medium tabular-nums', cls)}>{value}</div>
+                {delta && compare && (
+                  <div className="mt-0.5">
+                    <Delta value={delta.value} goodWhenUp={delta.goodWhenUp} />
+                  </div>
+                )}
               </div>
             );
             return (
@@ -215,19 +249,21 @@ export default function Campaigns() {
                   <HealthPill health={s.health} />
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
-                  {cell(t('common.spend'), fmtMoney(m.spend))}
-                  {cell(t('common.revenue'), fmtMoney(m.revenue))}
+                  {cell(t('common.spend'), fmtMoney(m.spend), undefined, { value: deltaFor(s, 'spend'), goodWhenUp: null })}
+                  {cell(t('common.revenue'), fmtMoney(m.revenue), undefined, { value: deltaFor(s, 'revenue'), goodWhenUp: true })}
                   {cell(
                     t('metric.roas'),
                     active && !noValue ? fmtRoas(m.roas) : active ? 'n/a' : '-',
                     active && s.kind === 'sales' ? healthText(metricHealth(m.roas, s.target.targetRoas, true)) : undefined,
+                    { value: deltaFor(s, 'roas'), goodWhenUp: true },
                   )}
                   {cell(
                     t('metric.cpa'),
                     active && m.conversions > 0 ? fmtMoney2(m.cpa) : '-',
                     active && m.conversions > 0 && (s.kind === 'sales' || s.kind === 'leads') ? healthText(metricHealth(m.cpa, s.target.targetCpa, false)) : undefined,
+                    { value: deltaFor(s, 'cpa'), goodWhenUp: false },
                   )}
-                  {cell(t('metric.ctr'), active ? fmtPct(m.ctr) : '-')}
+                  {cell(t('metric.ctr'), active ? fmtPct(m.ctr) : '-', undefined, { value: deltaFor(s, 'ctr'), goodWhenUp: true })}
                   {cell(t('campaigns.col.freq'), active ? s.frequency.toFixed(1) : '-', s.frequencyOverCap ? 'text-red-600 dark:text-red-400' : undefined)}
                 </div>
               </li>
@@ -297,18 +333,49 @@ export default function Campaigns() {
                       <StatusBadge status={s.campaign.status} />
                     </td>
                     <td className="px-3 py-2.5 text-end tabular-nums">{fmtMoney(s.campaign.dailyBudget)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums">{fmtMoney(t.spend)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums">{fmtMoney(t.revenue)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums">
+                      {fmtMoney(t.spend)}
+                      {compare && (
+                        <div className="mt-0.5">
+                          <Delta value={deltaFor(s, 'spend')} goodWhenUp={null} />
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-end tabular-nums">
+                      {fmtMoney(t.revenue)}
+                      {compare && (
+                        <div className="mt-0.5">
+                          <Delta value={deltaFor(s, 'revenue')} goodWhenUp={true} />
+                        </div>
+                      )}
+                    </td>
                     <td
                       className={cx('px-3 py-2.5 text-end font-medium tabular-nums', active && s.kind === 'sales' && healthText(metricHealth(t.roas, s.target.targetRoas, true)))}
                       title={noValue ? tr('campaigns.noValue') : undefined}
                     >
                       {active && !noValue ? fmtRoas(t.roas) : active ? 'n/a' : '-'}
+                      {compare && (
+                        <div className="mt-0.5">
+                          <Delta value={deltaFor(s, 'roas')} goodWhenUp={true} />
+                        </div>
+                      )}
                     </td>
                     <td className={cx('px-3 py-2.5 text-end font-medium tabular-nums', active && (s.kind === 'sales' || s.kind === 'leads') && healthText(metricHealth(t.cpa, s.target.targetCpa, false)))}>
                       {active && t.conversions > 0 ? fmtMoney2(t.cpa) : '-'}
+                      {compare && (
+                        <div className="mt-0.5">
+                          <Delta value={deltaFor(s, 'cpa')} goodWhenUp={false} />
+                        </div>
+                      )}
                     </td>
-                    <td className="px-3 py-2.5 text-end tabular-nums">{active ? fmtPct(t.ctr) : '-'}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums">
+                      {active ? fmtPct(t.ctr) : '-'}
+                      {compare && (
+                        <div className="mt-0.5">
+                          <Delta value={deltaFor(s, 'ctr')} goodWhenUp={true} />
+                        </div>
+                      )}
+                    </td>
                     <td className={cx('px-3 py-2.5 text-end tabular-nums', s.frequencyOverCap && 'font-medium text-red-600 dark:text-red-400')}>
                       {active ? s.frequency.toFixed(1) : '-'}
                     </td>
